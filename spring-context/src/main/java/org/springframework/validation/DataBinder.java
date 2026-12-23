@@ -1078,7 +1078,7 @@ public class DataBinder implements PropertyEditorRegistry, TypeConverter {
 			// A single data class constructor -> resolve constructor arguments from request parameters.
 			@Nullable String[] paramNames = BeanUtils.getParameterNames(ctor);
 			Class<?>[] paramTypes = ctor.getParameterTypes();
-			@Nullable Object[] args = new Object[paramTypes.length];
+			@Nullable Object[] args = new Object[paramNames.length];
 			Set<String> failedParamNames = new HashSet<>(4);
 
 			for (int i = 0; i < paramNames.length; i++) {

@@ -6,6 +6,7 @@
 package org.springframework.beans
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatExceptionOfType
 import org.junit.jupiter.api.Test
 
 /**
@@ -139,6 +140,39 @@ class BeanUtilsKotlinTests {
 		assertThat(instance).isEqualTo(ConstructorWithNullablePrimitiveValueClass(null))
 	}
 
+	@Test
+	fun `Instantiate class with value class parameters from underlying values`() {
+		val constructor = BeanUtils.findPrimaryConstructor(ConstructorWithValueClasses::class.java)!!
+		val instance = BeanUtils.instantiateClass(constructor, "a", "b", 1, 2, "c", null)
+		assertThat(instance).isEqualTo(ConstructorWithValueClasses(ValueClass("a"), ValueClass("b"),
+			PrimitiveValueClass(1), PrimitiveValueClass(2), NestedValueClass(ValueClass("c")), NullableValueClass(null)))
+	}
+
+	@Test
+	fun `Instantiate class with nullable value class parameters from null values`() {
+		val constructor = BeanUtils.findPrimaryConstructor(ConstructorWithValueClasses::class.java)!!
+		val instance = BeanUtils.instantiateClass(constructor, "a", null, 1, null, "c", "d")
+		assertThat(instance).isEqualTo(ConstructorWithValueClasses(ValueClass("a"), null,
+			PrimitiveValueClass(1), null, NestedValueClass(ValueClass("c")), NullableValueClass("d")))
+	}
+
+	@Test
+	fun `Instantiate class with null value for non-null value class parameter`() {
+		val constructor = BeanUtils.findPrimaryConstructor(ConstructorWithValueClass::class.java)!!
+		assertThatExceptionOfType(BeanInstantiationException::class.java)
+			.isThrownBy { BeanUtils.instantiateClass(constructor, null) }
+			.withCauseInstanceOf(NullPointerException::class.java)
+	}
+
+	@Test
+	fun `Instantiate value class with init block`() {
+		val constructor = BeanUtils.findPrimaryConstructor(PositiveValueClass::class.java)!!
+		assertThat(BeanUtils.instantiateClass(constructor, 1)).isEqualTo(PositiveValueClass(1))
+		assertThatExceptionOfType(BeanInstantiationException::class.java)
+			.isThrownBy { BeanUtils.instantiateClass(constructor, -1) }
+			.withCauseInstanceOf(IllegalArgumentException::class.java)
+	}
+
 	@Test  // gh-37778
 	fun `Instantiate class without Kotlin reflection when all parameters are specified`() {
 		val constructor = BeanUtils.findPrimaryConstructor(StackTraceRecorder::class.java)!!
@@ -246,6 +280,23 @@ class BeanUtilsKotlinTests {
 	data class ConstructorWithPrimitiveValueClass(val value: PrimitiveValueClass)
 
 	data class ConstructorWithNullablePrimitiveValueClass(val value: PrimitiveValueClass?)
+
+	@JvmInline
+	value class NestedValueClass(private val value: ValueClass)
+
+	@JvmInline
+	value class NullableValueClass(private val value: String?)
+
+	@JvmInline
+	value class PositiveValueClass(private val value: Int) {
+		init {
+			require(value > 0) { "value must be positive" }
+		}
+	}
+
+	data class ConstructorWithValueClasses(val value: ValueClass, val nullable: ValueClass?,
+		val primitive: PrimitiveValueClass, val nullablePrimitive: PrimitiveValueClass?,
+		val nested: NestedValueClass, val nullableUnderlying: NullableValueClass)
 
 	class ClassWithZeroParameterCtor()
 

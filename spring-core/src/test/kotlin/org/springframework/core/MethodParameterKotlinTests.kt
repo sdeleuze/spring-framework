@@ -12,7 +12,10 @@ import org.mockito.stubbing.Answer
 import java.lang.reflect.Method
 import java.lang.reflect.TypeVariable
 import kotlin.coroutines.Continuation
+import kotlin.jvm.internal.DefaultConstructorMarker
 import kotlin.reflect.full.declaredFunctions
+import kotlin.reflect.full.primaryConstructor
+import kotlin.reflect.jvm.javaConstructor
 import kotlin.reflect.jvm.javaMethod
 
 /**
@@ -53,6 +56,26 @@ class MethodParameterKotlinTests {
 	@Test
 	fun `Method parameter without default value`() {
 		assertThat(MethodParameter(nonNullableMethod, 0).isOptional).isFalse()
+	}
+
+	@Test
+	fun `Constructor parameter generics with value class parameter`() {
+		val constructor = ClassWithValueClassParameter::class.primaryConstructor!!.javaConstructor!!
+		assertThat(constructor.isSynthetic).isTrue()
+		assertThat(MethodParameter(constructor, 0).genericParameterType).isEqualTo(String::class.java)
+		assertThat(ResolvableType.forMethodParameter(MethodParameter(constructor, 1)).resolveGeneric())
+			.isEqualTo(Int::class.javaObjectType)
+		assertThat(MethodParameter(constructor, 2).genericParameterType)
+			.isEqualTo(DefaultConstructorMarker::class.java)
+	}
+
+	@Test
+	fun `Inner class constructor parameter generics with value class parameter`() {
+		val constructor = InnerClassWithValueClassParameter::class.primaryConstructor!!.javaConstructor!!
+		assertThat(constructor.isSynthetic).isTrue()
+		assertThat(MethodParameter(constructor, 1).genericParameterType).isEqualTo(String::class.java)
+		assertThat(ResolvableType.forMethodParameter(MethodParameter(constructor, 2)).resolveGeneric())
+			.isEqualTo(Int::class.javaObjectType)
 	}
 
 	@Test
@@ -177,6 +200,15 @@ class MethodParameterKotlinTests {
 
 	@Suppress("unused_parameter")
 	class RegularClass(nonNullable: String, nullable: String?)
+
+	@JvmInline
+	value class ValueClass(val value: String)
+
+	@Suppress("unused_parameter")
+	class ClassWithValueClassParameter(valueClass: ValueClass, list: List<Int>)
+
+	@Suppress("unused_parameter")
+	inner class InnerClassWithValueClassParameter(valueClass: ValueClass, list: List<Int>)
 
 	@Suppress("unused", "unused_parameter")
 	suspend fun suspendFun(p1: String): Number = TODO()

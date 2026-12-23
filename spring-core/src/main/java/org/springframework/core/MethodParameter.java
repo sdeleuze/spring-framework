@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.function.Predicate;
 
 import kotlin.Unit;
+import kotlin.jvm.internal.DefaultConstructorMarker;
 import kotlin.reflect.KFunction;
 import kotlin.reflect.KParameter;
 import kotlin.reflect.jvm.ReflectJvmMapping;
@@ -485,7 +486,9 @@ public class MethodParameter {
 								KotlinDelegate.getGenericReturnType(method) : method.getGenericReturnType()) : void.class);
 			}
 			else {
-				Type[] genericParameterTypes = this.executable.getGenericParameterTypes();
+				Type[] genericParameterTypes = (this.executable instanceof Constructor<?> ctor && ctor.isSynthetic() &&
+						KOTLIN_REFLECT_PRESENT && KotlinDetector.isKotlinType(ctor.getDeclaringClass()) ?
+						KotlinDelegate.getGenericParameterTypes(ctor) : this.executable.getGenericParameterTypes());
 				int index = this.parameterIndex;
 				if (this.executable instanceof Constructor &&
 						ClassUtils.isInnerClass(this.executable.getDeclaringClass()) &&
@@ -962,6 +965,29 @@ public class MethodParameter {
 				}
 			}
 			return false;
+		}
+
+		/**
+		 * Return the generic parameter types of the synthetic constructor, retrieved from
+		 * the regular constructor that it delegates to in case of value class parameters
+		 * since the Kotlin compiler does not generate a generic signature for the former.
+		 */
+		private static Type[] getGenericParameterTypes(Constructor<?> ctor) {
+			Class<?>[] paramTypes = ctor.getParameterTypes();
+			int lastIndex = paramTypes.length - 1;
+			if (lastIndex >= 0 && paramTypes[lastIndex] == DefaultConstructorMarker.class) {
+				try {
+					Type[] types = ctor.getDeclaringClass()
+							.getDeclaredConstructor(Arrays.copyOf(paramTypes, lastIndex)).getGenericParameterTypes();
+					Type[] typesWithMarker = Arrays.copyOf(types, types.length + 1);
+					typesWithMarker[types.length] = DefaultConstructorMarker.class;
+					return typesWithMarker;
+				}
+				catch (NoSuchMethodException ex) {
+					// Not a value class related constructor
+				}
+			}
+			return ctor.getGenericParameterTypes();
 		}
 
 		/**

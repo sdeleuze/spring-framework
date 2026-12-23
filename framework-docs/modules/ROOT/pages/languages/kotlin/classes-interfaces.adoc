@@ -13,6 +13,20 @@ compiler flag to be enabled during compilation.
 TIP: For completeness, we nevertheless recommend running the Kotlin compiler with its
 `-java-parameters` flag for standard Java parameter exposure.
 
+Kotlin {kotlin-docs}/inline-classes.html[inline value classes] are supported for web handler
+method parameters and return values, suspending functions, and constructor-based data binding
+and row mapping. Elsewhere, Spring sees the type exposed in the JVM signature, which is
+usually the underlying type. As a consequence, value classes are not supported as beans or as
+constructor parameters of beans.
+
+[NOTE]
+====
+A nullable value class with a primitive or nullable underlying type (for example, `Age?` with
+`value class Age(val value: Int)`) is not unboxed by the Kotlin compiler. Outside of web
+handler method parameters, converting a value to such a type requires a custom `Converter`.
+This is also the case for value classes used as generic type arguments, such as `List<Age>`.
+====
+
 You can declare configuration classes as
 {kotlin-docs}/nested-classes.html[top level or nested but not inner],
 since the latter requires a reference to the outer class.

@@ -26,6 +26,7 @@ import kotlin.jvm.internal.DefaultConstructorMarker;
 import kotlin.reflect.KClass;
 import kotlin.reflect.KFunction;
 import kotlin.reflect.KParameter;
+import kotlin.reflect.KType;
 import kotlin.reflect.full.KClasses;
 import kotlin.reflect.jvm.KCallablesJvm;
 import kotlin.reflect.jvm.ReflectJvmMapping;
@@ -161,7 +162,8 @@ public abstract class BeanUtils {
 	 * Convenience method to instantiate a class using the given constructor.
 	 * <p>Note that this method tries to set the constructor accessible if given a
 	 * non-accessible (that is, non-public) constructor, and supports Kotlin classes
-	 * with optional parameters and default values.
+	 * with optional parameters and default values. For Kotlin value class parameters,
+	 * either value class instances or values of the underlying type can be specified.
 	 * @param ctor the constructor to instantiate
 	 * @param args the constructor arguments to apply (use {@code null} for an unspecified
 	 * parameter, Kotlin optional parameters and Java primitive types are supported)
@@ -899,7 +901,11 @@ public abstract class BeanUtils {
 				return ctor.newInstance(args);
 			}
 
-			KFunction<T> kotlinConstructor = ReflectJvmMapping.getKotlinFunction(ctor);
+			// The JVM constructor of a value class is not exposed as a Kotlin function
+			// and does not run init blocks: use the Kotlin primary constructor instead.
+			KFunction<T> kotlinConstructor = (KotlinDetector.isInlineClass(ctor.getDeclaringClass()) ?
+					KClasses.getPrimaryConstructor(JvmClassMappingKt.getKotlinClass(ctor.getDeclaringClass())) :
+					ReflectJvmMapping.getKotlinFunction(ctor));
 			if (kotlinConstructor == null) {
 				return ctor.newInstance(args);
 			}
@@ -917,19 +923,40 @@ public abstract class BeanUtils {
 			}
 			Map<KParameter, Object> argParameters = CollectionUtils.newHashMap(parameters.size());
 			for (int i = 0 ; i < args.length ; i++) {
-				if (!(parameters.get(i).isOptional() && args[i] == null)) {
-					argParameters.put(parameters.get(i), args[i]);
+				KParameter parameter = parameters.get(i);
+				if (!(parameter.isOptional() && args[i] == null)) {
+					argParameters.put(parameter, boxIfNecessary(parameter.getType(), args[i]));
 				}
 			}
 			return kotlinConstructor.callBy(argParameters);
 		}
 
 		/**
+		 * Box the given argument if the parameter type is a value class and the
+		 * argument is a value of its underlying type.
+		 */
+		private static @Nullable Object boxIfNecessary(KType type, @Nullable Object arg)
+				throws IllegalAccessException, InvocationTargetException, InstantiationException {
+
+			if (!(type.isMarkedNullable() && arg == null) && type.getClassifier() instanceof KClass<?> kClass) {
+				Class<?> clazz = JvmClassMappingKt.getJavaClass(kClass);
+				if (KotlinDetector.isInlineClass(clazz) && !clazz.isInstance(arg)) {
+					Constructor<?> ctor = findPrimaryConstructor(clazz);
+					if (ctor != null) {
+						return instantiateClass(ctor, arg);
+					}
+				}
+			}
+			return arg;
+		}
+
+		/**
 		 * Determine whether Kotlin reflection is required to apply default values
-		 * (missing or {@code null} arguments) or to unbox value class arguments.
+		 * (missing or {@code null} arguments), to box or unbox value class arguments,
+		 * or to instantiate a value class.
 		 */
 		private static boolean requiresKotlinReflection(Constructor<?> ctor, @Nullable Object[] args) {
-			if (args.length != ctor.getParameterCount()) {
+			if (args.length != ctor.getParameterCount() || KotlinDetector.isInlineClass(ctor.getDeclaringClass())) {
 				return true;
 			}
 			for (Object arg : args) {
